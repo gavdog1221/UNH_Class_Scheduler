@@ -216,13 +216,30 @@ function card(sc,i,src,o){const s=stats(sc),sv=st.saved.includes(key(sc));
 return`<article class="card${i==0&&(src=="sch"||src=="job")?" top1":""}"><div class="ch"><b>${src=="sav"?"Saved "+(i+1):"Option "+(i+1)}${i==0&&(src=="sch"||src=="job")?`<span class="badge">${src=="job"?"Most work time":"Top pick"}</span>`:""}</b><span class="sum">${s.cr} credits</span></div>
 <div class="sum">${s.days} day${s.days==1?"":"s"} on campus · ${Math.round(s.gaps/6)/10}h between classes · ${fm(s.f)}–${fm(s.l)}${freeD(sc)}</div>${o?`<div class="sum"><b style="color:var(--ok)">${Math.round(o.tot/6)/10}h work time</b> · ${o.w.length} shift${o.w.length==1?"":"s"} · ${o.free} preferred day${o.free==1?"":"s"} off</div>`:""}${cal(schBl(sc).concat(o?o.w.map(w=>({d:w.d,s:w.s,e:w.e,l:"WORK "+Math.round((w.e-w.s)/6)/10+"h",bg:"#127a46",o:.92})):[]),240)}
 <ul class="cl">${sc.map(p=>`<li style="--c:${col(p.c.c)}"><i></i><div>${lk(p.s.crn,`<b>${esc(p.c.c)}</b> ${esc(p.c.t)}`)}<small>${esc(sumT(p.s))}</small><small>${esc(p.s.inst||"Staff")} · CRN ${esc(p.s.crn)} · ${p.s.seats<=5?`<span class="lo">only ${p.s.seats} seats left</span>`:p.s.seats+" seats left"}</small></div></li>`).join("")}</ul>
-<div class="cf"><button class="btn ${sv?"":"p"}" onclick="sv(${i},'${src}')">${sv?"Saved ✓":"Save"}</button><button class="btn" onclick="exp(${i},'${src}')">CRNs and calendar</button><button class="btn" onclick="ws(${i},'${src}')">Worksheet PDF</button></div></article>`}
+<div class="cf"><button class="btn ${sv?"":"p"}" onclick="sv(${i},'${src}')">${sv?"Saved ✓":"Save"}</button><button class="btn" onclick="exp(${i},'${src}')">CRNs and calendar</button><button class="btn" onclick="ws(${i},'${src}')">Worksheet PDF</button><button class="btn" title="Send these CRNs to the WebCat Quick Register extension" onclick="wc(${i},'${src}')">Send to WebCat</button></div></article>`}
 function sv(i,src){const sc=(src=="sav"?savedSc():RES)[i],k=key(sc),j=st.saved.indexOf(k);j<0?st.saved.push(k):st.saved.splice(j,1);rs();save()}
 function savedSc(){return st.saved.map(k=>k.split(",").map(crn=>{for(const c of CAT){const s=c.s.find(x=>x.crn==crn);if(s)return{c,s}}}).filter(Boolean))}
+// ---- Send a schedule to the WebCat Quick Register browser extension (see extension/bridge.js) ----
+function wcPayload(sc){const rows=[];sc.forEach((p,k)=>{const cs=String(p.s.crn).split("+");
+// backup CRN = best other open, non-clashing section of the same class (same helper the worksheet uses). Skipped for lecture+lab pairs.
+const a=cs.length==1?wsAlt(sc,k):null,b=a&&!String(a.s.crn).includes("+")?a.s.crn:"";
+cs.forEach((c,j)=>rows.push({crn:c,backup:j==0?b:""}))});
+const o=$("#term").selectedOptions&&$("#term").selectedOptions[0];
+return{term:st.term||"",termLabel:(o?o.textContent:"").replace(/\(view only\)/i,"").trim(),classes:rows}}
+function wc(i,src){wcSend((src=="sav"?savedSc():RES)[i])}
+function wcSend(sc){if(!sc||!sc.length)return;const pl=wcPayload(sc);let ok=false;
+// open WebCat right away (must happen inside the click, or the browser blocks the popup)
+try{window.open("https://webcat.unh.edu/StudentRegistrationSsb/ssb/registration","_blank","noopener")}catch(e){}
+const on=e=>{if(e.source===window&&e.data&&e.data.unhss==="ack"){ok=true;window.removeEventListener("message",on);
+toast("Sent "+e.data.count+" CRN"+(e.data.count==1?"":"s")+" to WebCat Quick Register and opened WebCat in a new tab. Log in and go to Register for Classes.")}};
+window.addEventListener("message",on);
+try{window.postMessage({unhss:"to-webcat",payload:pl},location.origin)}catch(e){}
+setTimeout(async()=>{window.removeEventListener("message",on);if(ok)return;const t=pl.classes.map(r=>r.crn).join(", ");
+try{await navigator.clipboard.writeText(t)}catch(e){}toast("WebCat opened, but the extension wasn’t detected, so I copied the CRNs instead: "+t)},900)}
 function exp(i,src){const sc=(src=="sav"?savedSc():RES)[i];window.EX=sc;$("#dlg").innerHTML=`<h3>Export schedule</h3><p class="mu">Register with these CRNs:</p><textarea readonly style="min-height:50px">${sc.map(p=>p.s.crn.split("+").join(", ")).join(", ")}</textarea>
 <p class="mu">Calendar file (.ics) — copy into a file named <code>schedule.ics</code> and import to Google/Apple/Outlook. Semester dates are editable (approximate defaults):</p>
 <div class="row"><input type="date" id="d1" value="2027-01-19" onchange="ics()" style="width:auto"><input type="date" id="d2" value="2027-05-07" onchange="ics()" style="width:auto"></div><textarea id="ics" readonly></textarea>
-<div class="row"><button class="s p" onclick="cp()">Copy .ics</button><button class="s" onclick="$('#dlg').close()">Close</button></div>`;ics();$("#dlg").showModal()}
+<div class="row"><button class="s p" onclick="cp()">Copy .ics</button><button class="s" onclick="wcSend(window.EX)">Send to WebCat</button><button class="s" onclick="$('#dlg').close()">Close</button></div>`;ics();$("#dlg").showModal()}
 function ics(){const a=new Date($("#d1").value+"T00:00"),u=$("#d2").value.replace(/-/g,"")+"T235959",z=n=>String(n).padStart(2,"0"),L=["MO","TU","WE","TH","FR"];let o=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//UNH Schedule Studio//EN"];
 window.EX.forEach(p=>p.s.m.forEach(m=>{const d=new Date(a);d.setDate(d.getDate()+((m.d+1-d.getDay()+7)%7));const ds=`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}`,t=x=>z(Math.floor(x/60))+z(x%60)+"00";
 o.push("BEGIN:VEVENT",`UID:${p.s.crn}-${m.d}-${m.s}@unh-schedule-studio`,`SUMMARY:${lbl(p.c.c,m)} ${p.c.t}`,`DESCRIPTION:CRN ${p.s.crn} · ${p.s.inst}`,`DTSTART:${ds}T${t(m.s)}`,`DTEND:${ds}T${t(m.e)}`,`RRULE:FREQ=WEEKLY;BYDAY=${L[m.d]};UNTIL=${u}`,"END:VEVENT")}));
